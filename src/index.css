@@ -1,0 +1,30 @@
+@import '@fontsource/inter/400.css';
+@import '@fontsource/inter/500.css';
+@import '@fontsource/inter/600.css';
+@import '@fontsource/inter/700.css';
+@import 'tailwindcss';
+
+@theme {
+  --color-navy: #071b2b;
+  --color-teal: #167d8d;
+  --color-aqua: #b9e4e8;
+  --color-surface: #eeeeee;
+  --color-navy-muted: #0d2a42;
+  --font-sans: 'Inter', ui-sans-serif, system-ui, sans-serif;
+}
+
+@layer base {
+  * {
+    @apply border-surface/80;
+  }
+
+  body {
+    @apply bg-surface font-sans text-navy antialiased;
+    font-size: 1rem;
+    line-height: 1.6;
+  }
+
+  #root {
+    @apply min-h-svh;
+  }
+}
