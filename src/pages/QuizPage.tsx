@@ -1,5 +1,6 @@
-import { useEffect, useMemo, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { CheckCircle2, XCircle } from 'lucide-react'
+import { useMemo, useState } from 'react'
+import { Link } from 'react-router-dom'
 
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -7,9 +8,11 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Label } from '@/components/ui/label'
 import { Progress } from '@/components/ui/progress'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
+import { NOTES_SECTION_BY_DOMAIN } from '@/data/domainNotesSections'
 import {
   EXAM_DOMAINS,
   TOTAL_MCQ_COUNT,
+  examDomainById,
   type ExamDomainId,
 } from '@/data/examDomains'
 import { practiceResourceById } from '@/data/practiceResources'
@@ -18,12 +21,20 @@ import {
   shuffleQuestions,
   type QuizQuestion,
 } from '@/data/questions'
+import {
+  clearQuizProgress,
+  loadQuizProgress,
+  recordQuestionAttempt,
+  summarizeBankProgress,
+  type QuizProgressStore,
+} from '@/lib/quizProgress'
 import { cn } from '@/lib/utils'
 
 type QuizPhase = 'setup' | 'active' | 'summary'
 
 interface AnswerRecord {
   correct: boolean
+  questionId: string
   selectedIndex: number
 }
 
@@ -31,38 +42,136 @@ function isExamDomainId(value: string): value is ExamDomainId {
   return EXAM_DOMAINS.some((domain) => domain.id === value)
 }
 
+function readDomainFromUrl(): ExamDomainId | 'all' {
+  if (typeof window === 'undefined') {
+    return 'all'
+  }
+  const fromUrl = new URLSearchParams(window.location.search).get('domain')
+  if (fromUrl && fromUrl !== 'all' && isExamDomainId(fromUrl)) {
+    return fromUrl
+  }
+  return 'all'
+}
+
+function getOptionClasses(
+  revealed: boolean,
+  isSelected: boolean,
+  isCorrectOption: boolean,
+): string {
+  if (!revealed) {
+    return isSelected ? 'border-teal bg-aqua/20' : 'border-teal/20'
+  }
+  if (isCorrectOption) {
+    return 'border-quiz-correct bg-quiz-correct-bg ring-1 ring-quiz-correct/40'
+  }
+  if (isSelected && !isCorrectOption) {
+    return 'border-quiz-wrong bg-quiz-wrong-bg ring-1 ring-quiz-wrong/40'
+  }
+  return 'border-teal/15 opacity-70'
+}
+
+function AnswerExplanation({ question }: { question: QuizQuestion }) {
+  const resource = practiceResourceById[question.resourceId]
+  const notesSectionId = NOTES_SECTION_BY_DOMAIN[question.domainId]
+
+  return (
+    <div className="space-y-4 text-sm leading-relaxed">
+      <div className="rounded-md border border-teal/20 bg-white p-4">
+        <p className="mb-1 font-semibold text-navy">Explanation</p>
+        <p className="text-navy/90">{question.explanation}</p>
+      </div>
+
+      <div className="rounded-md border border-teal/20 bg-aqua/20 p-4">
+        <p className="mb-1 font-semibold text-teal">From the study notes</p>
+        <p className="mb-3 text-navy/90">{question.hint}</p>
+        <Button asChild size="sm" variant="outline">
+          <Link to={`/notes/${notesSectionId}`}>Open related notes section</Link>
+        </Button>
+      </div>
+
+      <div className="rounded-md border border-teal/20 bg-aqua/10 p-4">
+        <p className="mb-2 font-semibold text-teal">External resources</p>
+        <ul className="list-inside list-disc space-y-1 text-navy/90">
+          <li>
+            <a
+              className="font-medium text-teal underline underline-offset-2"
+              href={question.resourceUrl}
+              rel="noreferrer"
+              target="_blank"
+            >
+              {resource?.label ?? 'Further reading'}
+            </a>
+          </li>
+          <li>
+            <Link
+              className="font-medium text-teal underline underline-offset-2"
+              to="/notes/resources"
+            >
+              Full resources list in notes
+            </Link>
+          </li>
+        </ul>
+      </div>
+    </div>
+  )
+}
+
 export function QuizPage() {
-  const [searchParams] = useSearchParams()
   const [phase, setPhase] = useState<QuizPhase>('setup')
-  const [domainFilter, setDomainFilter] = useState<ExamDomainId | 'all'>('all')
+  const [domainFilter, setDomainFilter] = useState<ExamDomainId | 'all'>(readDomainFromUrl)
   const [questions, setQuestions] = useState<QuizQuestion[]>([])
   const [currentIndex, setCurrentIndex] = useState(0)
   const [answers, setAnswers] = useState<AnswerRecord[]>([])
   const [selectedIndex, setSelectedIndex] = useState<number | null>(null)
   const [revealed, setRevealed] = useState(false)
   const [hintVisible, setHintVisible] = useState(false)
-
-  useEffect(() => {
-    const fromUrl = searchParams.get('domain')
-    if (fromUrl && fromUrl !== 'all' && isExamDomainId(fromUrl)) {
-      setDomainFilter(fromUrl)
-    }
-  }, [searchParams])
+  const [bankProgress, setBankProgress] = useState<QuizProgressStore>(() => loadQuizProgress())
 
   const currentQuestion = questions[currentIndex]
+  const lastAnswer = answers[answers.length - 1]
+
+  const sessionScore = useMemo(() => {
+    const correct = answers.filter((answer) => answer.correct).length
+    return {
+      correct,
+      total: answers.length,
+      percent: answers.length ? Math.round((correct / answers.length) * 100) : 0,
+    }
+  }, [answers])
+
+  const bankStats = useMemo(
+    () => summarizeBankProgress(bankProgress),
+    [bankProgress],
+  )
+
   const progressValue =
     questions.length > 0
       ? ((currentIndex + (revealed ? 1 : 0)) / questions.length) * 100
       : 0
 
-  const scoreSummary = useMemo(() => {
-    const correct = answers.filter((answer) => answer.correct).length
-    return {
-      correct,
-      percent: answers.length ? Math.round((correct / answers.length) * 100) : 0,
-      total: answers.length,
+  const domainBreakdown = useMemo(() => {
+    if (phase !== 'summary') {
+      return []
     }
-  }, [answers])
+    const byDomain = new Map<ExamDomainId, { correct: number; total: number }>()
+    questions.forEach((question, index) => {
+      const answer = answers[index]
+      if (!answer) {
+        return
+      }
+      const current = byDomain.get(question.domainId) ?? { correct: 0, total: 0 }
+      current.total += 1
+      if (answer.correct) {
+        current.correct += 1
+      }
+      byDomain.set(question.domainId, current)
+    })
+    return [...byDomain.entries()].map(([domainId, stats]) => ({
+      domainId,
+      label: examDomainById[domainId].shortLabel,
+      ...stats,
+    }))
+  }, [answers, phase, questions])
 
   function startQuiz() {
     const pool = shuffleQuestions(questionsForDomain(domainFilter))
@@ -80,7 +189,17 @@ export function QuizPage() {
       return
     }
     const correct = selectedIndex === currentQuestion.correctIndex
-    setAnswers((previous) => [...previous, { correct, selectedIndex }])
+    setAnswers((previous) => [
+      ...previous,
+      {
+        correct,
+        questionId: currentQuestion.id,
+        selectedIndex,
+      },
+    ])
+    setBankProgress(
+      recordQuestionAttempt(currentQuestion.id, correct, selectedIndex),
+    )
     setRevealed(true)
   }
 
@@ -105,14 +224,61 @@ export function QuizPage() {
     setHintVisible(false)
   }
 
+  function handleClearBankProgress() {
+    clearQuizProgress()
+    setBankProgress({})
+  }
+
   if (phase === 'setup') {
     return (
       <div className="px-4 py-8 sm:px-6">
         <h1 className="mb-2 text-2xl font-semibold text-navy">Quizzes</h1>
         <p className="mb-6 text-navy/80">
-          {TOTAL_MCQ_COUNT} questions organized by exam domain. Optional guidance is available
-          before you submit each answer.
+          {TOTAL_MCQ_COUNT} questions organized by exam domain. After each answer you get
+          green or red feedback, an explanation, study-note guidance, and external links.
         </p>
+
+        <Card className="mb-6">
+          <CardHeader>
+            <CardTitle>Your progress across all {TOTAL_MCQ_COUNT} questions</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="grid gap-4 sm:grid-cols-3">
+              <div className="rounded-lg border border-teal/20 bg-white px-4 py-3 text-center">
+                <p className="text-2xl font-semibold text-teal">
+                  {bankStats.correct}/{bankStats.total}
+                </p>
+                <p className="text-sm text-navy/70">Correct (latest attempt)</p>
+              </div>
+              <div className="rounded-lg border border-teal/20 bg-white px-4 py-3 text-center">
+                <p className="text-2xl font-semibold text-navy">
+                  {bankStats.answered}/{bankStats.total}
+                </p>
+                <p className="text-sm text-navy/70">Questions attempted</p>
+              </div>
+              <div className="rounded-lg border border-teal/20 bg-white px-4 py-3 text-center">
+                <p className="text-2xl font-semibold text-navy">
+                  {bankStats.answered
+                    ? Math.round((bankStats.correct / bankStats.answered) * 100)
+                    : 0}
+                  %
+                </p>
+                <p className="text-sm text-navy/70">Accuracy on attempted</p>
+              </div>
+            </div>
+            <Progress
+              value={bankStats.total ? (bankStats.answered / bankStats.total) * 100 : 0}
+            />
+            <Button
+              disabled={bankStats.answered === 0}
+              type="button"
+              variant="ghost"
+              onClick={handleClearBankProgress}
+            >
+              Reset bank progress
+            </Button>
+          </CardContent>
+        </Card>
 
         <Card>
           <CardHeader>
@@ -166,37 +332,57 @@ export function QuizPage() {
       <div className="px-4 py-8 sm:px-6">
         <Card>
           <CardHeader>
-            <CardTitle>Final score</CardTitle>
+            <CardTitle>Session results</CardTitle>
           </CardHeader>
           <CardContent className="space-y-6">
-            <div className="rounded-lg bg-aqua/40 px-6 py-8 text-center">
-              <p className="text-4xl font-semibold text-teal">{scoreSummary.percent}%</p>
-              <p className="mt-2 text-navy">
-                {scoreSummary.correct} of {scoreSummary.total} correct
+            <div
+              className={cn(
+                'rounded-lg px-6 py-8 text-center',
+                sessionScore.percent >= 70
+                  ? 'bg-quiz-correct-bg border border-quiz-correct/30'
+                  : 'bg-quiz-wrong-bg border border-quiz-wrong/30',
+              )}
+            >
+              <p className="text-4xl font-semibold text-navy">
+                {sessionScore.correct} / {sessionScore.total} correct
+              </p>
+              <p className="mt-2 text-lg text-navy/80">{sessionScore.percent}% this session</p>
+              <p className="mt-4 text-sm text-navy/70">
+                Full bank: {bankStats.correct} correct out of {bankStats.answered} attempted (
+                {bankStats.total} total)
               </p>
             </div>
 
-            <div className="max-h-96 space-y-3 overflow-y-auto">
+            {domainBreakdown.length > 0 ? (
+              <div className="space-y-2">
+                <p className="text-sm font-semibold text-navy">By domain (this session)</p>
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {domainBreakdown.map((row) => (
+                    <div
+                      key={row.domainId}
+                      className="rounded-md border border-teal/15 px-3 py-2 text-sm"
+                    >
+                      <span className="font-medium">{row.label}</span>
+                      <span className="text-navy/70">
+                        {' '}
+                        — {row.correct}/{row.total} correct
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            ) : null}
+
+            <div className="max-h-[28rem] space-y-4 overflow-y-auto">
               {questions.map((question, index) => {
                 const answer = answers[index]
-                const isCorrect = answer?.correct
+                const isCorrect = answer?.correct ?? false
                 return (
-                  <div
+                  <SummaryReviewItem
+                    correct={isCorrect}
                     key={question.id}
-                    className="rounded-md border border-teal/15 px-4 py-3 text-sm"
-                  >
-                    <div className="mb-2 flex items-start justify-between gap-2">
-                      <p className="font-medium">{question.question}</p>
-                      <Badge variant={isCorrect ? 'success' : 'wrong'}>
-                        {isCorrect ? 'Correct' : 'Incorrect'}
-                      </Badge>
-                    </div>
-                    {!isCorrect ? (
-                      <p className="text-navy/70">
-                        Correct: {question.options[question.correctIndex]}
-                      </p>
-                    ) : null}
-                  </div>
+                    question={question}
+                  />
                 )
               })}
             </div>
@@ -219,18 +405,31 @@ export function QuizPage() {
     return null
   }
 
-  const resource = practiceResourceById[currentQuestion.resourceId]
+  const sessionAnswerCorrect =
+    revealed && lastAnswer?.questionId === currentQuestion.id
+      ? lastAnswer.correct
+      : null
 
   return (
     <div className="px-4 py-8 sm:px-6">
-      <div className="mb-4 flex items-center justify-between gap-4 text-sm text-navy/70">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3 text-sm text-navy/70">
         <span>
           Question {currentIndex + 1} of {questions.length}
         </span>
+        <span>
+          Session:{' '}
+          <strong className="text-quiz-correct">{sessionScore.correct}</strong> /{' '}
+          {sessionScore.total} correct
+        </span>
+        <span>
+          Bank:{' '}
+          <strong className="text-teal">
+            {bankStats.correct}/{TOTAL_MCQ_COUNT}
+          </strong>{' '}
+          correct ({bankStats.answered} attempted)
+        </span>
         <Badge variant="outline">
-          {domainFilter === 'all'
-            ? 'All domains'
-            : EXAM_DOMAINS.find((domain) => domain.id === domainFilter)?.shortLabel}
+          {examDomainById[currentQuestion.domainId].shortLabel}
         </Badge>
       </div>
       <Progress className="mb-6" value={progressValue} />
@@ -241,12 +440,8 @@ export function QuizPage() {
         </CardHeader>
         <CardContent className="space-y-6">
           {!hintVisible && !revealed ? (
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => setHintVisible(true)}
-            >
-              Show guidance
+            <Button type="button" variant="secondary" onClick={() => setHintVisible(true)}>
+              Show guidance (before answering)
             </Button>
           ) : null}
 
@@ -254,16 +449,37 @@ export function QuizPage() {
             <div className="rounded-md border border-teal/25 bg-aqua/25 p-4 text-sm leading-relaxed">
               <p className="mb-1 font-semibold text-teal">Guidance</p>
               <p className="mb-2">{currentQuestion.hint}</p>
-              <p>
-                <a
-                  className="font-medium text-teal underline underline-offset-2"
-                  href={currentQuestion.resourceUrl}
-                  rel="noreferrer"
-                  target="_blank"
-                >
-                  {resource?.label ?? 'Further reading'}
-                </a>
-              </p>
+            </div>
+          ) : null}
+
+          {sessionAnswerCorrect !== null ? (
+            <div
+              className={cn(
+                'flex items-center gap-3 rounded-lg border px-4 py-3',
+                sessionAnswerCorrect
+                  ? 'border-quiz-correct bg-quiz-correct-bg text-quiz-correct'
+                  : 'border-quiz-wrong bg-quiz-wrong-bg text-quiz-wrong',
+              )}
+              role="status"
+            >
+              {sessionAnswerCorrect ? (
+                <CheckCircle2 aria-hidden className="h-6 w-6 shrink-0" />
+              ) : (
+                <XCircle aria-hidden className="h-6 w-6 shrink-0" />
+              )}
+              <div>
+                <p className="font-semibold">
+                  {sessionAnswerCorrect ? 'Correct!' : 'Incorrect'}
+                </p>
+                {!sessionAnswerCorrect ? (
+                  <p className="text-sm text-navy/80">
+                    Right answer:{' '}
+                    <span className="font-medium text-quiz-correct">
+                      {currentQuestion.options[currentQuestion.correctIndex]}
+                    </span>
+                  </p>
+                ) : null}
+              </div>
             </div>
           ) : null}
 
@@ -277,38 +493,37 @@ export function QuizPage() {
           >
             {currentQuestion.options.map((option, index) => {
               const isSelected = selectedIndex === index
-              const isCorrect = index === currentQuestion.correctIndex
-              let borderClass = 'border-teal/20'
-              if (revealed && isCorrect) {
-                borderClass = 'border-teal bg-teal/10'
-              } else if (revealed && isSelected && !isCorrect) {
-                borderClass = 'border-red-300 bg-red-50'
-              } else if (isSelected) {
-                borderClass = 'border-teal bg-aqua/20'
-              }
+              const isCorrectOption = index === currentQuestion.correctIndex
 
               return (
                 <Label
                   key={option}
                   className={cn(
                     'flex cursor-pointer items-start gap-3 rounded-md border p-4 transition-colors',
-                    borderClass,
+                    getOptionClasses(revealed, isSelected, isCorrectOption),
                     revealed ? 'cursor-default' : 'hover:bg-aqua/20',
                   )}
                 >
                   <RadioGroupItem disabled={revealed} value={index.toString()} />
-                  <span className="text-sm leading-relaxed">{option}</span>
+                  <span className="flex-1 text-sm leading-relaxed">{option}</span>
+                  {revealed && isCorrectOption ? (
+                    <CheckCircle2
+                      aria-label="Correct answer"
+                      className="h-5 w-5 shrink-0 text-quiz-correct"
+                    />
+                  ) : null}
+                  {revealed && isSelected && !isCorrectOption ? (
+                    <XCircle
+                      aria-label="Your answer"
+                      className="h-5 w-5 shrink-0 text-quiz-wrong"
+                    />
+                  ) : null}
                 </Label>
               )
             })}
           </RadioGroup>
 
-          {revealed ? (
-            <div className="rounded-md bg-aqua/30 p-4 text-sm leading-relaxed">
-              <p className="mb-1 font-semibold text-teal">Explanation</p>
-              <p>{currentQuestion.explanation}</p>
-            </div>
-          ) : null}
+          {revealed ? <AnswerExplanation question={currentQuestion} /> : null}
 
           <div className="flex flex-wrap gap-3">
             {!revealed ? (
@@ -330,6 +545,48 @@ export function QuizPage() {
           </div>
         </CardContent>
       </Card>
+    </div>
+  )
+}
+
+function SummaryReviewItem({
+  correct,
+  question,
+}: {
+  correct: boolean
+  question: QuizQuestion
+}) {
+  return (
+    <div
+      className={cn(
+        'rounded-md border px-4 py-3',
+        correct
+          ? 'border-quiz-correct/40 bg-quiz-correct-bg/50'
+          : 'border-quiz-wrong/40 bg-quiz-wrong-bg/50',
+      )}
+    >
+      <div className="mb-2 flex items-start justify-between gap-2">
+        <p className="text-sm font-medium text-navy">{question.question}</p>
+        <Badge variant={correct ? 'success' : 'wrong'}>
+          {correct ? 'Correct' : 'Incorrect'}
+        </Badge>
+      </div>
+      {!correct ? (
+        <p className="mb-2 text-sm text-navy/80">
+          Correct:{' '}
+          <span className="font-medium text-quiz-correct">
+            {question.options[question.correctIndex]}
+          </span>
+        </p>
+      ) : null}
+      <details className="mt-2 text-sm" open={!correct}>
+        <summary className="cursor-pointer font-medium text-teal">
+          Explanation, notes &amp; resources
+        </summary>
+        <div className="mt-3">
+          <AnswerExplanation question={question} />
+        </div>
+      </details>
     </div>
   )
 }
