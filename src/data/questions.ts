@@ -4,9 +4,11 @@ import {
   QUIZ_QUESTION_COUNT,
   type QuizQuestion,
 } from '@/data/generatedQuestions'
+import { mockExamById, mockExams } from '@/data/mockExams'
 
 export type { QuizQuestion }
-export { QUIZ_QUESTION_COUNT, quizQuestions }
+export { mockExams, QUIZ_QUESTION_COUNT, quizQuestions }
+export { MOCK_EXAM_QUESTION_COUNT, FULL_MOCK_EXAM_COUNT } from '@/data/mockExams'
 
 export function questionsForDomain(
   domainId: ExamDomainId | 'all',
@@ -15,6 +17,17 @@ export function questionsForDomain(
     return [...quizQuestions]
   }
   return quizQuestions.filter((question) => question.domainId === domainId)
+}
+
+export function questionsForMockExam(examId: string): QuizQuestion[] {
+  const exam = mockExamById[examId]
+  if (!exam) {
+    return []
+  }
+  const byId = new Map(quizQuestions.map((question) => [question.id, question]))
+  return exam.questionIds
+    .map((id) => byId.get(id))
+    .filter((question): question is QuizQuestion => question !== undefined)
 }
 
 export function shuffleQuestions(questions: QuizQuestion[]): QuizQuestion[] {

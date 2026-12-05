@@ -16,8 +16,11 @@ import {
   type ExamDomainId,
 } from '@/data/examDomains'
 import { practiceResourceById } from '@/data/practiceResources'
+import { MOCK_EXAM_QUESTION_COUNT } from '@/data/mockExams'
 import {
+  mockExams,
   questionsForDomain,
+  questionsForMockExam,
   shuffleQuestions,
   type QuizQuestion,
 } from '@/data/questions'
@@ -32,6 +35,10 @@ import { cn } from '@/lib/utils'
 
 type QuizPhase = 'setup' | 'active' | 'summary'
 
+type QuizSelection =
+  | { kind: 'domain'; domain: ExamDomainId | 'all' }
+  | { kind: 'mock'; examId: string }
+
 interface AnswerRecord {
   correct: boolean
   questionId: string
@@ -42,15 +49,20 @@ function isExamDomainId(value: string): value is ExamDomainId {
   return EXAM_DOMAINS.some((domain) => domain.id === value)
 }
 
-function readDomainFromUrl(): ExamDomainId | 'all' {
+function readInitialSelection(): QuizSelection {
   if (typeof window === 'undefined') {
-    return 'all'
+    return { kind: 'domain', domain: 'all' }
   }
-  const fromUrl = new URLSearchParams(window.location.search).get('domain')
-  if (fromUrl && fromUrl !== 'all' && isExamDomainId(fromUrl)) {
-    return fromUrl
+  const params = new URLSearchParams(window.location.search)
+  const examId = params.get('exam')
+  if (examId && mockExams.some((exam) => exam.id === examId)) {
+    return { kind: 'mock', examId }
   }
-  return 'all'
+  const domain = params.get('domain')
+  if (domain && domain !== 'all' && isExamDomainId(domain)) {
+    return { kind: 'domain', domain }
+  }
+  return { kind: 'mock', examId: 'mock-1' }
 }
 
 function getOptionClasses(
@@ -134,7 +146,7 @@ function AnswerExplanation({ question }: { question: QuizQuestion }) {
 
 export function QuizPage() {
   const [phase, setPhase] = useState<QuizPhase>('setup')
-  const [domainFilter, setDomainFilter] = useState<ExamDomainId | 'all'>(readDomainFromUrl)
+  const [selection, setSelection] = useState<QuizSelection>(readInitialSelection)
   const [questions, setQuestions] = useState<QuizQuestion[]>([])
   const [currentIndex, setCurrentIndex] = useState(0)
   const [answers, setAnswers] = useState<AnswerRecord[]>([])
@@ -189,8 +201,14 @@ export function QuizPage() {
     }))
   }, [answers, phase, questions])
 
+  const activeMockExam =
+    selection.kind === 'mock' ? mockExams.find((exam) => exam.id === selection.examId) : null
+
   function startQuiz() {
-    const pool = shuffleQuestions(questionsForDomain(domainFilter))
+    const pool =
+      selection.kind === 'mock'
+        ? questionsForMockExam(selection.examId)
+        : shuffleQuestions(questionsForDomain(selection.domain))
     setQuestions(pool)
     setCurrentIndex(0)
     setAnswers([])
@@ -296,43 +314,90 @@ export function QuizPage() {
           </CardContent>
         </Card>
 
+        <Card className="mb-6">
+          <CardHeader>
+            <CardTitle>Mock exams ({MOCK_EXAM_QUESTION_COUNT} questions each)</CardTitle>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <p className="text-sm text-navy/80">
+              Five full-length sets matching the official exam length and domain weights. No overlap
+              between exams. A {mockExams.find((exam) => exam.type === 'supplement')?.questionCount ?? 0}
+              -question supplemental set covers the rest of the bank.
+            </p>
+            <div className="grid gap-2 sm:grid-cols-2">
+              {mockExams.map((exam) => (
+                <button
+                  key={exam.id}
+                  className={cn(
+                    'rounded-md border px-4 py-3 text-left text-sm transition-colors',
+                    selection.kind === 'mock' && selection.examId === exam.id
+                      ? 'border-teal bg-teal/10 font-medium'
+                      : 'border-teal/20 hover:bg-aqua/30',
+                  )}
+                  type="button"
+                  onClick={() => setSelection({ kind: 'mock', examId: exam.id })}
+                >
+                  {exam.title}
+                  <span className="mt-1 block text-navy/70">
+                    {exam.questionCount} questions
+                    {exam.type === 'full' ? ' · blueprint weights' : ''}
+                  </span>
+                </button>
+              ))}
+            </div>
+            <Button
+              className="w-full"
+              disabled={selection.kind !== 'mock'}
+              type="button"
+              onClick={startQuiz}
+            >
+              Start selected mock exam
+            </Button>
+          </CardContent>
+        </Card>
+
         <Card>
           <CardHeader>
-            <CardTitle>Exam domain</CardTitle>
+            <CardTitle>Practice by domain</CardTitle>
           </CardHeader>
           <CardContent className="space-y-4">
             <div className="grid gap-2">
               <button
                 className={cn(
                   'rounded-md border px-4 py-3 text-left text-sm transition-colors',
-                  domainFilter === 'all'
+                  selection.kind === 'domain' && selection.domain === 'all'
                     ? 'border-teal bg-teal/10 font-medium'
                     : 'border-teal/20 hover:bg-aqua/30',
                 )}
                 type="button"
-                onClick={() => setDomainFilter('all')}
+                onClick={() => setSelection({ kind: 'domain', domain: 'all' })}
               >
-                All domains ({questionsForDomain('all').length} questions)
+                All domains ({questionsForDomain('all').length} questions, shuffled)
               </button>
               {EXAM_DOMAINS.map((domain) => (
                 <button
                   key={domain.id}
                   className={cn(
                     'rounded-md border px-4 py-3 text-left text-sm transition-colors',
-                    domainFilter === domain.id
+                    selection.kind === 'domain' && selection.domain === domain.id
                       ? 'border-teal bg-teal/10 font-medium'
                       : 'border-teal/20 hover:bg-aqua/30',
                   )}
                   type="button"
-                  onClick={() => setDomainFilter(domain.id)}
+                  onClick={() => setSelection({ kind: 'domain', domain: domain.id })}
                 >
                   {domain.label} ({questionsForDomain(domain.id).length}) ·{' '}
                   {domain.weightPercent}%
                 </button>
               ))}
             </div>
-            <Button className="w-full" type="button" onClick={startQuiz}>
-              Start quiz
+            <Button
+              className="w-full"
+              disabled={selection.kind !== 'domain'}
+              type="button"
+              onClick={startQuiz}
+            >
+              Start domain practice
             </Button>
           </CardContent>
         </Card>
@@ -405,7 +470,7 @@ export function QuizPage() {
 
             <div className="flex flex-wrap gap-3">
               <Button type="button" onClick={startQuiz}>
-                Retake same domain
+                {selection.kind === 'mock' ? 'Retake mock exam' : 'Retake same domain'}
               </Button>
               <Button type="button" variant="outline" onClick={resetQuiz}>
                 Change domain
@@ -445,6 +510,9 @@ export function QuizPage() {
           correct ({bankStats.answered} attempted)
         </span>
         <Badge variant="outline">
+          {selection.kind === 'mock' && activeMockExam
+            ? `${activeMockExam.title} · `
+            : null}
           {examDomainById[currentQuestion.domainId].shortLabel}
         </Badge>
       </div>

@@ -11,6 +11,11 @@ import { fileURLToPath } from 'node:url'
 import { createHash } from 'node:crypto'
 
 import { assessQuestionScope, getNotesSectionForDomain } from './mcq-note-scope.mjs'
+import {
+  MOCK_EXAM_QUESTION_COUNT,
+  mockExamsToTypeScript,
+  partitionMockExams,
+} from './partition-mock-exams.mjs'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.join(__dirname, '..')
@@ -370,6 +375,16 @@ export const QUIZ_QUESTION_COUNT = ${questions.length}
 `
 
   fs.writeFileSync(path.join(ROOT, 'src/data/generatedQuestions.ts'), out)
+
+  const mockExams = partitionMockExams(questions)
+  fs.writeFileSync(
+    path.join(ROOT, 'src/data/mockExams.ts'),
+    mockExamsToTypeScript(mockExams),
+  )
+  console.log(
+    `Mock exams: ${mockExams.filter((exam) => exam.type === 'full').length}×${MOCK_EXAM_QUESTION_COUNT}, supplement ${mockExams.find((exam) => exam.type === 'supplement')?.questionCount ?? 0}`,
+  )
+
   console.log(`Wrote ${questions.length} scoped questions to src/data/generatedQuestions.ts`)
 
   const bySource = {}
