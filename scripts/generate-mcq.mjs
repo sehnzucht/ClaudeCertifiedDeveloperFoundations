@@ -8,6 +8,7 @@ import { fileURLToPath } from 'node:url'
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.join(__dirname, '..')
+const INCLUDE_VARIANTS = process.env.MCQ_INCLUDE_VARIANTS !== '0'
 
 const RESOURCES = {
   pbhackz: 'https://pbhackzccdvfpractice.pages.dev/',
@@ -214,29 +215,31 @@ add('applications-integration', pickR(), 'RAG pipeline failure points.',
   'Claude may answer from general knowledge if retrieval is not wired correctly.')
 
 // Generate variant phrasings for applications templates
-const appsBase = [...TEMPLATES]
-for (const t of appsBase) {
-  if (t.domain !== 'applications-integration') continue
-  add(t.domain, t.resource, t.hint,
-    `For a production rollout, ${t.q.charAt(0).toLowerCase()}${t.q.slice(1)}`,
-    t.correct,
-  [...t.wrong],
-    t.exp)
-  add(t.domain, pickR(), t.hint,
-    `${t.q.replace(/\?$/, '')} — pick the best option.`,
-    t.correct,
-    shuffleWrong(t.wrong, t.correct),
-    t.exp)
-  add(t.domain, pickR(), t.hint,
-    `Which option aligns with Anthropic integration guidance for: ${t.q.toLowerCase()}`,
-    t.correct,
-    shuffleWrong(t.wrong, t.correct),
-    t.exp)
-  add(t.domain, pickR(), t.hint,
-    `You are designing a Claude feature. ${t.q}`,
-    t.correct,
-    shuffleWrong(t.wrong, t.correct),
-    t.exp)
+if (INCLUDE_VARIANTS) {
+  const appsBase = [...TEMPLATES]
+  for (const t of appsBase) {
+    if (t.domain !== 'applications-integration') continue
+    add(t.domain, t.resource, t.hint,
+      `For a production rollout, ${t.q.charAt(0).toLowerCase()}${t.q.slice(1)}`,
+      t.correct,
+    [...t.wrong],
+      t.exp)
+    add(t.domain, pickR(), t.hint,
+      `${t.q.replace(/\?$/, '')} — pick the best option.`,
+      t.correct,
+      shuffleWrong(t.wrong, t.correct),
+      t.exp)
+    add(t.domain, pickR(), t.hint,
+      `Which option aligns with Anthropic integration guidance for: ${t.q.toLowerCase()}`,
+      t.correct,
+      shuffleWrong(t.wrong, t.correct),
+      t.exp)
+    add(t.domain, pickR(), t.hint,
+      `You are designing a Claude feature. ${t.q}`,
+      t.correct,
+      shuffleWrong(t.wrong, t.correct),
+      t.exp)
+  }
 }
 
 function shuffleWrong(wrong, correct) {
@@ -330,10 +333,12 @@ const msFrames = [
   'During model tier selection,',
   'When the context window is filling up,',
 ]
-const msBase = TEMPLATES.filter((t) => t.domain === 'model-selection')
-for (let i = 0; i < 5; i++) {
-  for (const t of msBase) {
-    ms(pickR(), t.hint, `${msFrames[i]} ${t.q}`, t.correct, t.wrong, t.exp)
+if (INCLUDE_VARIANTS) {
+  const msBase = TEMPLATES.filter((t) => t.domain === 'model-selection')
+  for (let i = 0; i < 5; i++) {
+    for (const t of msBase) {
+      ms(pickR(), t.hint, `${msFrames[i]} ${t.q}`, t.correct, t.wrong, t.exp)
+    }
   }
 }
 
@@ -374,12 +379,14 @@ ag('External persistent storage across sessions is needed when:',
 
 const agentVerbs = ['In an agentic support flow,', 'During a multi-step research agent,', 'For a coding agent,', 'When orchestrating subagents,']
 let ai = 0
-const agBase = TEMPLATES.filter((t) => t.domain === 'agents-workflows')
-while (TEMPLATES.filter((t) => t.domain === 'agents-workflows').length < 44) {
-  const t = agBase[ai % agBase.length]
-  const prefix = agentVerbs[ai % agentVerbs.length]
-  add('agents-workflows', pickR(), t.hint || 'Review agent loops and tool handoffs in the study notes.', `${prefix} ${t.q}`, t.correct, t.wrong, t.exp)
-  ai++
+if (INCLUDE_VARIANTS) {
+  const agBase = TEMPLATES.filter((t) => t.domain === 'agents-workflows')
+  while (TEMPLATES.filter((t) => t.domain === 'agents-workflows').length < 44) {
+    const t = agBase[ai % agBase.length]
+    const prefix = agentVerbs[ai % agentVerbs.length]
+    add('agents-workflows', pickR(), t.hint || 'Review agent loops and tool handoffs in the study notes.', `${prefix} ${t.q}`, t.correct, t.wrong, t.exp)
+    ai++
+  }
 }
 
 // --- Prompt & context ---
@@ -431,10 +438,12 @@ const prFrames = [
   'For production formatting,',
   'When examples are costly in tokens,',
 ]
-const prBase = TEMPLATES.filter((t) => t.domain === 'prompt-context')
-for (let i = 0; i < prFrames.length; i++) {
-  for (const t of prBase) {
-    pr(`${prFrames[i]} ${t.q}`, t.correct, t.wrong, t.exp, t.hint)
+if (INCLUDE_VARIANTS) {
+  const prBase = TEMPLATES.filter((t) => t.domain === 'prompt-context')
+  for (let i = 0; i < prFrames.length; i++) {
+    for (const t of prBase) {
+      pr(`${prFrames[i]} ${t.q}`, t.correct, t.wrong, t.exp, t.hint)
+    }
   }
 }
 
@@ -486,10 +495,12 @@ const tlFrames = [
   'During a streamed tool call,',
   'When tools overlap in scope,',
 ]
-const tlBase = TEMPLATES.filter((t) => t.domain === 'tools-mcps')
-for (let i = 0; i < tlFrames.length; i++) {
-  for (const t of tlBase) {
-    tl(`${tlFrames[i]} ${t.q}`, t.correct, t.wrong, t.exp, t.hint)
+if (INCLUDE_VARIANTS) {
+  const tlBase = TEMPLATES.filter((t) => t.domain === 'tools-mcps')
+  for (let i = 0; i < tlFrames.length; i++) {
+    for (const t of tlBase) {
+      tl(`${tlFrames[i]} ${t.q}`, t.correct, t.wrong, t.exp, t.hint)
+    }
   }
 }
 
@@ -534,10 +545,12 @@ const seFrames = [
   'When handling external content,',
   'Before shipping to production,',
 ]
-const seBase = TEMPLATES.filter((t) => t.domain === 'security-safety')
-for (let i = 0; i < seFrames.length; i++) {
-  for (const t of seBase) {
-    se(`${seFrames[i]} ${t.q}`, t.correct, t.wrong, t.exp, t.hint)
+if (INCLUDE_VARIANTS) {
+  const seBase = TEMPLATES.filter((t) => t.domain === 'security-safety')
+  for (let i = 0; i < seFrames.length; i++) {
+    for (const t of seBase) {
+      se(`${seFrames[i]} ${t.q}`, t.correct, t.wrong, t.exp, t.hint)
+    }
   }
 }
 
@@ -571,10 +584,12 @@ cc('Org-wide MCP for all developers:',
   'Deploying MCP across organization.')
 
 const ccFrames = ['On a shared engineering machine,', 'For enterprise rollout,']
-const ccBase = TEMPLATES.filter((t) => t.domain === 'claude-code')
-for (let i = 0; i < ccFrames.length; i++) {
-  for (const t of ccBase) {
-    cc(`${ccFrames[i]} ${t.q}`, t.correct, t.wrong, t.exp, t.hint)
+if (INCLUDE_VARIANTS) {
+  const ccBase = TEMPLATES.filter((t) => t.domain === 'claude-code')
+  for (let i = 0; i < ccFrames.length; i++) {
+    for (const t of ccBase) {
+      cc(`${ccFrames[i]} ${t.q}`, t.correct, t.wrong, t.exp, t.hint)
+    }
   }
 }
 
@@ -607,15 +622,59 @@ ev('Change one thing at a time in eval loops means:',
   'Otherwise you cannot attribute improvements.',
   'Eval loop takeaway.')
 
-const evBase = TEMPLATES.filter((t) => t.domain === 'evals-debugging')
-for (const t of evBase) {
-  ev(`While validating quality before release, ${t.q.charAt(0).toLowerCase()}${t.q.slice(1)}`, t.correct, t.wrong, t.exp, t.hint)
+if (INCLUDE_VARIANTS) {
+  const evBase = TEMPLATES.filter((t) => t.domain === 'evals-debugging')
+  for (const t of evBase) {
+    ev(`While validating quality before release, ${t.q.charAt(0).toLowerCase()}${t.q.slice(1)}`, t.correct, t.wrong, t.exp, t.hint)
+  }
 }
 
 // Build per-domain pools to exact quotas
 const byDomain = Object.fromEntries(
   Object.keys(DOMAIN_QUOTAS).map((d) => [d, []]),
 )
+
+function buildOptions(correct, wrong) {
+  const opts = [correct, ...wrong.slice(0, 3)]
+  for (let i = opts.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1))
+    ;[opts[i], opts[j]] = [opts[j], opts[i]]
+  }
+  const correctIndex = opts.indexOf(correct)
+  return { options: opts, correctIndex }
+}
+
+function templatesToQuestions(templates, sourceLabel) {
+  return templates.map((template, index) => {
+    const { options, correctIndex } = buildOptions(template.correct, template.wrong)
+    const resourceUrl = RESOURCES[template.resource] || RESOURCES['platform-docs']
+    return {
+      domainId: template.domain,
+      question: polishQuestion(template.q),
+      options,
+      correctIndex,
+      explanation: polishExplanation(template.exp),
+      hint: polishHint(template.hint),
+      resourceId: template.resource,
+      resourceUrl,
+      source: sourceLabel,
+      sourceId: `${sourceLabel}-${index + 1}`,
+      docUrl: resourceUrl,
+    }
+  })
+}
+
+if (process.env.MCQ_POOL_ONLY === '1') {
+  const jsonOut = process.env.MCQ_JSON_OUT
+  if (!jsonOut) {
+    console.error('MCQ_POOL_ONLY requires MCQ_JSON_OUT')
+    process.exit(1)
+  }
+  const pool = templatesToQuestions(TEMPLATES, 'notes')
+  fs.writeFileSync(jsonOut, JSON.stringify(pool, null, 2))
+  console.log(`Wrote ${pool.length} note-aligned templates to ${jsonOut}`)
+  process.exit(0)
+}
 
 for (const t of TEMPLATES) {
   byDomain[t.domain].push(t)
@@ -638,31 +697,10 @@ if (selected.length !== 300) {
   process.exit(1)
 }
 
-function buildOptions(correct, wrong) {
-  const opts = [correct, ...wrong.slice(0, 3)]
-  for (let i = opts.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1))
-    ;[opts[i], opts[j]] = [opts[j], opts[i]]
-  }
-  const correctIndex = opts.indexOf(correct)
-  return { options: opts, correctIndex }
-}
-
-const questions = selected.map((t, index) => {
-  const { options, correctIndex } = buildOptions(t.correct, t.wrong)
-  const resourceUrl = RESOURCES[t.resource] || RESOURCES['platform-docs']
-  return {
-    id: `mcq-${String(index + 1).padStart(3, '0')}`,
-    domainId: t.domain,
-    question: polishQuestion(t.q),
-    options,
-    correctIndex,
-    explanation: polishExplanation(t.exp),
-    hint: polishHint(t.hint),
-    resourceId: t.resource,
-    resourceUrl,
-  }
-})
+const questions = templatesToQuestions(selected, 'notes').map((question, index) => ({
+  ...question,
+  id: `mcq-${String(index + 1).padStart(3, '0')}`,
+}))
 
 const out = `/* Question bank — regenerate with npm run generate:mcq */
 import type { ExamDomainId } from '@/data/examDomains'

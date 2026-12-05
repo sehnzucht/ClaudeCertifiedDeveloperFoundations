@@ -72,7 +72,8 @@ function getOptionClasses(
 
 function AnswerExplanation({ question }: { question: QuizQuestion }) {
   const resource = practiceResourceById[question.resourceId]
-  const notesSectionId = NOTES_SECTION_BY_DOMAIN[question.domainId]
+  const notesSectionId =
+    question.notesSectionId ?? NOTES_SECTION_BY_DOMAIN[question.domainId]
 
   return (
     <div className="space-y-4 text-sm leading-relaxed">
@@ -247,7 +248,7 @@ export function QuizPage() {
   if (phase === 'setup') {
     return (
       <div className="px-4 py-8 sm:px-6">
-        <h1 className="mb-2 text-2xl font-semibold text-navy">Quizzes</h1>
+        <h1 className="font-heading mb-2 text-2xl font-semibold text-navy">Quizzes</h1>
         <p className="mb-6 text-navy/80">
           {TOTAL_MCQ_COUNT} questions organized by exam domain. After each answer you get
           green or red feedback, an explanation, study-note guidance, and external links.

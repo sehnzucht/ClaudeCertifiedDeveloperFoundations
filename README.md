@@ -22,4 +22,5 @@ Output is written to `dist/`. Vercel uses the default Vite settings (`npm run bu
 ## Scripts
 
 - `npm run verify:notes` — confirm all note sections cover the full markdown source
-- `npm run generate:mcq` — rebuild the 300-question bank from linked practice sources ([PBHackz](https://pbhackzccdvfpractice.pages.dev/), [Szymon Paluch](https://szymonpaluch.com/blog/posts/claude-certified-developer-practice-questions)); duplicates are removed. Seven Szymon multiple-response items are omitted until the UI supports multi-select.
+- `npm run generate:mcq` — rebuild the 300-question bank from linked practice sources, filtered against `src/content/notes.md` (rejects generic LLM trivia, Kubernetes/LangGraph, etc.)
+- `npm run verify:mcq` — fail if any question is outside notes/CCDV-F scope

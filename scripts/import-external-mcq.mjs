@@ -1,17 +1,20 @@
 /**
- * Builds src/data/generatedQuestions.ts from user-linked practice sources:
- * - PBHackz (266 questions): questions.js
- * - Szymon Paluch (53 questions): blog HTML/markdown export
+ * Builds src/data/generatedQuestions.ts from practice sources filtered against
+ * src/content/notes.md (CCDV-F scope), then fills gaps with note-aligned templates.
  *
- * Run: node scripts/import-external-mcq.mjs
+ * Run: npm run generate:mcq
  */
+import { execFileSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createHash } from 'node:crypto'
 
+import { assessQuestionScope, getNotesSectionForDomain } from './mcq-note-scope.mjs'
+
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const ROOT = path.join(__dirname, '..')
+const POOL_JSON = path.join(__dirname, '.note-mcq-pool.json')
 
 const PBHACKZ_JS_URL = 'https://pbhackzccdvfpractice.pages.dev/questions.js'
 const PBHACKZ_PAGE = 'https://pbhackzccdvfpractice.pages.dev/'
@@ -40,24 +43,12 @@ const D_TO_DOMAIN = {
   D8: 'tools-mcps',
 }
 
-const SZYMON_DOMAIN = {
-  D1: 'agents-workflows',
-  D2: 'applications-integration',
-  D3: 'claude-code',
-  D4: 'evals-debugging',
-  D5: 'model-selection',
-  D6: 'prompt-context',
-  D7: 'security-safety',
-  D8: 'tools-mcps',
-}
-
 function normalizeQuestionKey(text) {
   return text
     .toLowerCase()
     .replace(/\s+/g, ' ')
     .replace(/[^\w\s?]/g, '')
     .trim()
-    .slice(0, 120)
 }
 
 function hashKey(text) {
@@ -84,15 +75,17 @@ function loadPbHackz(text) {
     return {
       source: 'pbhackz',
       sourceId: item.id,
+      pbhackzSub: item.sub,
       domainId,
       question: item.q.trim(),
       options: item.o.map((option) => option.trim()),
       correctIndex: item.a,
       explanation: `${item.why.trim()} Documentation: ${docUrl}`,
-      hint: `Review this topic in the study notes and on PBHackz (${item.sub}).`,
+      hint: `See the study notes section on ${getNotesSectionForDomain(domainId).replace(/-/g, ' ')}.`,
       resourceId: 'pbhackz',
       resourceUrl: PBHACKZ_PAGE,
       docUrl,
+      notesSectionId: null,
     }
   })
 }
@@ -161,10 +154,7 @@ function parseSzymonMarkdown(markdown) {
 
     const afterShow = body.split(/Show the answer\s*\n+/i)[1] ?? ''
     const parsed = parseSzymonAnswer(afterShow)
-    if (!parsed) {
-      continue
-    }
-    if (parsed.multi) {
+    if (!parsed || parsed.multi) {
       continue
     }
 
@@ -174,7 +164,7 @@ function parseSzymonMarkdown(markdown) {
       continue
     }
 
-    const domainId = SZYMON_DOMAIN[domainCode]
+    const domainId = D_TO_DOMAIN[domainCode]
     if (!domainId) {
       continue
     }
@@ -187,15 +177,45 @@ function parseSzymonMarkdown(markdown) {
       question: questionText,
       options: options.map((option) => option.text),
       correctIndex,
-      explanation: parsed.explanation || 'See Szymon Paluch practice walkthrough for details.',
-      hint: 'Cross-check in the study notes and Szymon Paluch’s explained practice set.',
+      explanation: parsed.explanation || 'See Szymon Paluch practice walkthrough.',
+      hint: 'Cross-check with the matching section in the study notes.',
       resourceId: 'szymon',
       resourceUrl: SZYMON_URL,
       docUrl: SZYMON_URL,
+      notesSectionId: null,
     })
   }
 
   return questions
+}
+
+function filterInScope(candidates, label) {
+  const accepted = []
+  const rejected = []
+  for (const candidate of candidates) {
+    const assessment = assessQuestionScope({
+      domainId: candidate.domainId,
+      explanation: candidate.explanation,
+      hint: candidate.hint,
+      options: candidate.options,
+      pbhackzSub: candidate.pbhackzSub,
+      question: candidate.question,
+      source: candidate.source,
+    })
+    if (assessment.inScope) {
+      accepted.push({
+        ...candidate,
+        notesSectionId: assessment.sectionId ?? getNotesSectionForDomain(candidate.domainId),
+      })
+    } else {
+      rejected.push({ id: candidate.sourceId, reason: assessment.reason })
+    }
+  }
+  console.log(`${label}: kept ${accepted.length}, rejected ${rejected.length}`)
+  if (rejected.length > 0) {
+    console.log('Sample rejects:', rejected.slice(0, 8))
+  }
+  return accepted
 }
 
 function dedupeQuestions(items) {
@@ -212,6 +232,26 @@ function dedupeQuestions(items) {
   return unique
 }
 
+function loadNotePool() {
+  execFileSync(
+    process.execPath,
+    [path.join(__dirname, 'generate-mcq.mjs')],
+    {
+      cwd: ROOT,
+      env: {
+        ...process.env,
+        MCQ_INCLUDE_VARIANTS: '0',
+        MCQ_POOL_ONLY: '1',
+        MCQ_JSON_OUT: POOL_JSON,
+      },
+      stdio: 'inherit',
+    },
+  )
+  const raw = fs.readFileSync(POOL_JSON, 'utf8')
+  const pool = JSON.parse(raw)
+  return filterInScope(pool, 'Note templates')
+}
+
 function selectByDomainQuota(pool) {
   const byDomain = Object.fromEntries(
     Object.keys(DOMAIN_QUOTAS).map((domain) => [domain, []]),
@@ -221,16 +261,38 @@ function selectByDomainQuota(pool) {
   }
 
   const selected = []
+  const usedKeys = new Set()
+
   for (const [domain, quota] of Object.entries(DOMAIN_QUOTAS)) {
     const slice = byDomain[domain].slice(0, quota)
-    if (slice.length < quota) {
-      console.warn(
-        `Domain ${domain}: only ${slice.length} unique imported questions (quota ${quota})`,
-      )
+    for (const question of slice) {
+      const key = hashKey(question.question)
+      if (usedKeys.has(key)) {
+        continue
+      }
+      usedKeys.add(key)
+      selected.push(question)
     }
-    selected.push(...slice)
+    if (slice.length < quota) {
+      console.warn(`Domain ${domain}: ${slice.length}/${quota} after scope filter`)
+    }
   }
-  return selected
+
+  if (selected.length < 300) {
+    for (const question of pool) {
+      if (selected.length >= 300) {
+        break
+      }
+      const key = hashKey(question.question)
+      if (usedKeys.has(key)) {
+        continue
+      }
+      usedKeys.add(key)
+      selected.push(question)
+    }
+  }
+
+  return selected.slice(0, 300)
 }
 
 async function main() {
@@ -243,7 +305,7 @@ async function main() {
     fs.writeFileSync(cacheJs, pbText)
   }
 
-  const pbQuestions = loadPbHackz(pbText)
+  const pbQuestions = filterInScope(loadPbHackz(pbText), 'PBHackz')
 
   let szymonMd
   const cacheMd = path.join(__dirname, '.szymon-questions.md')
@@ -254,32 +316,15 @@ async function main() {
     fs.writeFileSync(cacheMd, szymonMd)
   }
 
-  const szymonQuestions = parseSzymonMarkdown(szymonMd)
+  const szymonQuestions = filterInScope(parseSzymonMarkdown(szymonMd), 'Szymon')
+  const notePool = loadNotePool()
 
-  const merged = dedupeQuestions([...pbQuestions, ...szymonQuestions])
-  console.log(
-    `Imported PBHackz ${pbQuestions.length}, Szymon singles ${szymonQuestions.length}, unique merged ${merged.length}`,
-  )
+  const merged = dedupeQuestions([...pbQuestions, ...szymonQuestions, ...notePool])
+  console.log(`Unique in-scope pool: ${merged.length}`)
 
-  let selected = selectByDomainQuota(merged)
-
-  if (selected.length < 300) {
-    const used = new Set(selected.map((question) => hashKey(question.question)))
-    const remainder = merged.filter((question) => !used.has(hashKey(question.question)))
-    for (const question of remainder) {
-      if (selected.length >= 300) {
-        break
-      }
-      selected.push(question)
-    }
-  }
-
-  if (selected.length > 300) {
-    selected = selected.slice(0, 300)
-  }
-
+  const selected = selectByDomainQuota(merged)
   if (selected.length !== 300) {
-    console.error(`Expected 300 questions after import, got ${selected.length}`)
+    console.error(`Expected 300 questions, got ${selected.length}`)
     process.exit(1)
   }
 
@@ -296,21 +341,8 @@ async function main() {
     source: item.source,
     sourceId: item.sourceId,
     docUrl: item.docUrl,
+    notesSectionId: item.notesSectionId ?? getNotesSectionForDomain(item.domainId),
   }))
-
-  const dupes = new Set()
-  let exactDupes = 0
-  for (const question of questions) {
-    const key = normalizeQuestionKey(question.question)
-    if (dupes.has(key)) {
-      exactDupes += 1
-    }
-    dupes.add(key)
-  }
-  if (exactDupes > 0) {
-    console.error(`Still have ${exactDupes} duplicate stems in final 300`)
-    process.exit(1)
-  }
 
   const out = `/* Question bank — regenerate with npm run generate:mcq */
 import type { ExamDomainId } from '@/data/examDomains'
@@ -323,11 +355,12 @@ export interface QuizQuestion {
   explanation: string
   hint: string
   id: string
+  notesSectionId: string
   options: string[]
   question: string
   resourceId: PracticeResourceId
   resourceUrl: string
-  source: 'pbhackz' | 'szymon'
+  source: 'notes' | 'pbhackz' | 'szymon'
   sourceId: string
 }
 
@@ -337,7 +370,13 @@ export const QUIZ_QUESTION_COUNT = ${questions.length}
 `
 
   fs.writeFileSync(path.join(ROOT, 'src/data/generatedQuestions.ts'), out)
-  console.log(`Wrote ${questions.length} questions to src/data/generatedQuestions.ts`)
+  console.log(`Wrote ${questions.length} scoped questions to src/data/generatedQuestions.ts`)
+
+  const bySource = {}
+  for (const question of questions) {
+    bySource[question.source] = (bySource[question.source] ?? 0) + 1
+  }
+  console.log('Final mix:', bySource)
 }
 
 main().catch((error) => {

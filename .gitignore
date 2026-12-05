@@ -12,8 +12,10 @@ dist
 dist-ssr
 *.local
 
+scripts/.note-mcq-pool.json
 scripts/.pbhackz-questions.js
 scripts/.szymon-questions.md
+scripts/.verify-mcq-temp.mjs
 
 # Editor directories and files
 .vscode/*
