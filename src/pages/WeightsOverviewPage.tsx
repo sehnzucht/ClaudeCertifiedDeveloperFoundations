@@ -12,7 +12,7 @@ export function WeightsOverviewPage() {
   const domainCounts = countByDomain()
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6 lg:px-8">
+    <div className="px-4 py-8 sm:px-6 lg:px-8">
       <div className="mb-8 rounded-xl bg-navy px-6 py-8 text-white">
         <h1 className="mb-3 text-3xl font-semibold tracking-tight">
           CCDV-F domain weights

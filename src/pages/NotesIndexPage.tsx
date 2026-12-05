@@ -8,7 +8,7 @@ import { topicById } from '@/data/topics'
 
 export function NotesIndexPage() {
   return (
-    <div className="mx-auto max-w-3xl px-4 py-8 sm:px-6 lg:px-8">
+    <div className="px-4 py-8 sm:px-6 lg:px-8">
       <h1 className="mb-3 text-2xl font-semibold text-navy">Study notes</h1>
       <p className="mb-8 text-navy/80 leading-relaxed">
         Foundation topics for the CCDV-F certificate, organized for quick reference.

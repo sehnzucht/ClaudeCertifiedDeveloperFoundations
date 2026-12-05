@@ -12,7 +12,7 @@ export function NotesPage() {
 
   if (!section) {
     return (
-      <div className="mx-auto max-w-3xl px-4 py-12 text-center">
+      <div className="px-4 py-12 text-center">
         <p className="mb-4 text-navy">Section not found.</p>
         <Button asChild>
           <Link to="/">Back to overview</Link>
@@ -26,7 +26,7 @@ export function NotesPage() {
   const next = index < noteSections.length - 1 ? noteSections[index + 1] : undefined
 
   return (
-    <div className="mx-auto max-w-3xl px-4 py-8 sm:px-6 lg:px-8">
+    <div className="px-4 py-8 sm:px-6 lg:px-8">
       <div className="mb-6 flex flex-wrap items-center gap-2">
         <Badge variant="aqua">{topicById[section.topicId].shortLabel}</Badge>
       </div>

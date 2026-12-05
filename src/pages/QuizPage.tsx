@@ -107,7 +107,7 @@ export function QuizPage() {
 
   if (phase === 'setup') {
     return (
-      <div className="mx-auto max-w-2xl px-4 py-8 sm:px-6">
+      <div className="px-4 py-8 sm:px-6">
         <h1 className="mb-2 text-2xl font-semibold text-navy">Quizzes</h1>
         <p className="mb-6 text-navy/80">
           {TOTAL_MCQ_COUNT} questions organized by exam domain. Optional guidance is available
@@ -163,7 +163,7 @@ export function QuizPage() {
 
   if (phase === 'summary') {
     return (
-      <div className="mx-auto max-w-2xl px-4 py-8 sm:px-6">
+      <div className="px-4 py-8 sm:px-6">
         <Card>
           <CardHeader>
             <CardTitle>Final score</CardTitle>
@@ -222,7 +222,7 @@ export function QuizPage() {
   const resource = practiceResourceById[currentQuestion.resourceId]
 
   return (
-    <div className="mx-auto max-w-2xl px-4 py-8 sm:px-6">
+    <div className="px-4 py-8 sm:px-6">
       <div className="mb-4 flex items-center justify-between gap-4 text-sm text-navy/70">
         <span>
           Question {currentIndex + 1} of {questions.length}
