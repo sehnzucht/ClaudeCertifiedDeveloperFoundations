@@ -2,6 +2,8 @@
 
 Study notes and domain-weighted practice quizzes for the Claude Certified Developer – Foundations (CCDV-F) exam.
 
+**Live site:** [https://claude-certified-dev.vercel.app/](https://claude-certified-dev.vercel.app/)
+
 ## Local development
 
 ```bash
