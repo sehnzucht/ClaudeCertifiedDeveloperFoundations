@@ -9,7 +9,7 @@
     "build": "tsc -b && vite build",
     "lint": "oxlint",
     "preview": "vite preview",
-    "generate:mcq": "node scripts/generate-mcq.mjs",
+    "generate:mcq": "node scripts/import-external-mcq.mjs",
     "verify:notes": "node scripts/verify-notes-coverage.mjs"
   },
   "dependencies": {

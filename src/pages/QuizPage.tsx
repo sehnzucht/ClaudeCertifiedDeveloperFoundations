@@ -99,9 +99,24 @@ function AnswerExplanation({ question }: { question: QuizQuestion }) {
               rel="noreferrer"
               target="_blank"
             >
-              {resource?.label ?? 'Further reading'}
+              {resource?.label ?? 'Practice source'}
             </a>
+            {question.sourceId ? (
+              <span className="text-navy/60"> ({question.source}: {question.sourceId})</span>
+            ) : null}
           </li>
+          {question.docUrl && question.docUrl !== question.resourceUrl ? (
+            <li>
+              <a
+                className="font-medium text-teal underline underline-offset-2"
+                href={question.docUrl}
+                rel="noreferrer"
+                target="_blank"
+              >
+                Anthropic / source documentation
+              </a>
+            </li>
+          ) : null}
           <li>
             <Link
               className="font-medium text-teal underline underline-offset-2"
